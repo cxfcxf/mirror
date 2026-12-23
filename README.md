@@ -63,8 +63,8 @@ adb shell am start -n com.cxfcxf.mirror/.MainActivity
 
 | Setting | Value | Why |
 |---|---|---|
-| Resolution | Auto | iPad negotiates its native 3:2 resolution |
-| Max FPS | 60 | Smooth UI animations |
+| Resolution | Auto (1080p) | Works on every device; choose 4K only for senders that can encode H.265 4K (recent iPads/iPhones, Apple silicon Macs) |
+| Max FPS | 60 | Smooth UI animations (a request; the sender decides the actual rate) |
 | H.265 | On | Half the bandwidth at same quality |
 | Overscanned | Off | Modern TVs don't crop edges |
 | ALAC | On | Lossless audio for music AirPlay |

@@ -15,6 +15,9 @@ class VideoRenderer {
     @Volatile private var running = false
     private var videoWidth = 0
     private var videoHeight = 0
+    // size the running codec was configured with
+    private var codecWidth = 0
+    private var codecHeight = 0
 
     // cache last keyframe so decoder can bootstrap after late surface attach
     private var cachedKeyframe: ByteArray? = null
@@ -87,7 +90,8 @@ class VideoRenderer {
         _updateStats(data.size)
 
         // always cache keyframes, even without a surface
-        if (_isKeyframe(data, isH265)) {
+        val isKeyframe = _isKeyframe(data, isH265)
+        if (isKeyframe) {
             cachedKeyframe = data.copyOf()
             cachedKeyframePts = ntpTimeNs
             cachedKeyframeH265 = isH265
@@ -96,26 +100,41 @@ class VideoRenderer {
         synchronized(lock) {
             if (surface == null) return
 
-            // codec switch when needed
-            if (codec == null || isH265 != currentH265) {
-                stopCodec()
-                startCodec(isH265)
-                // feed cached keyframe to bootstrap decoder
-                cachedKeyframe?.let { kf ->
-                    if (cachedKeyframeH265 == isH265) {
+            try {
+                // the stream changed size (rotation, app switch, new client): start clean on its keyframe
+                val resized = isKeyframe && (videoWidth != codecWidth || videoHeight != codecHeight)
+                if (codec == null || isH265 != currentH265 || resized) {
+                    stopCodec()
+                    startCodec(isH265)
+                    // bootstrap from the cached keyframe unless this frame already is one
+                    val kf = cachedKeyframe
+                    if (!isKeyframe && kf != null && cachedKeyframeH265 == isH265) {
                         _feedToCodec(kf, cachedKeyframePts)
                     }
                 }
-            }
 
-            _feedToCodec(data, ntpTimeNs)
-            drainOutput()
+                _feedToCodec(data, ntpTimeNs)
+                drainOutput()
+            } catch (e: IllegalStateException) {
+                // includes MediaCodec.CodecException; the next frame starts a new codec
+                Log.e(TAG, "Decoder error; restarting", e)
+                stopCodec()
+            }
         }
     }
 
     private fun _feedToCodec(data: ByteArray, ntpTimeNs: Long) {
         val c = codec ?: return
-        val idx = c.dequeueInputBuffer(5000)
+        // Never drop a frame just because the decoder is busy: every later frame references it, so
+        // the picture stays corrupted until the next keyframe, which can be a long time coming.
+        // Mirroring runs over TCP, so waiting here simply makes the sender slow down. Keep draining
+        // meanwhile, since the decoder only frees input slots once its output is consumed.
+        val deadlineNs = System.nanoTime() + INPUT_WAIT_NS
+        var idx: Int
+        do {
+            drainOutput()
+            idx = c.dequeueInputBuffer(5000)
+        } while (idx < 0 && System.nanoTime() < deadlineNs)
         if (idx >= 0) {
             val buf = c.getInputBuffer(idx) ?: return
             buf.clear()
@@ -123,7 +142,8 @@ class VideoRenderer {
             c.queueInputBuffer(idx, 0, data.size, ntpTimeNs / 1000, 0)
         } else {
             droppedFrames++
-            Log.w(TAG, "Decoder input queue full; dropping frame. drops=$droppedFrames")
+            Log.w(TAG, "Decoder stalled; restarting it. drops=$droppedFrames")
+            stopCodec()
         }
     }
 
@@ -149,10 +169,12 @@ class VideoRenderer {
     private fun startCodec(h265: Boolean) {
         val s = surface ?: return
         currentH265 = h265
+        codecWidth = videoWidth
+        codecHeight = videoHeight
         val mime = if (h265) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
 
         val format = MediaFormat.createVideoFormat(mime, videoWidth, videoHeight)
-        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1024 * 1024)
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT_BYTES)
         if (enforceSdr) {
             format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
             format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
@@ -207,7 +229,16 @@ class VideoRenderer {
                         _ptsBaseUs = ptsUs
                         _wallBaseNs = System.nanoTime()
                     }
-                    c.releaseOutputBuffer(idx, _wallBaseNs + (ptsUs - _ptsBaseUs) * 1000L)
+                    val now = System.nanoTime()
+                    var renderNs = _wallBaseNs + (ptsUs - _ptsBaseUs) * 1000L
+                    if (renderNs - now > MAX_RENDER_LEAD_NS) {
+                        // the anchor frame arrived late (or was an old cached keyframe), so every
+                        // later frame would queue up in the surface and stall the decoder: re-anchor
+                        _ptsBaseUs = ptsUs
+                        _wallBaseNs = now
+                        renderNs = now
+                    }
+                    c.releaseOutputBuffer(idx, renderNs)
                 } else {
                     c.releaseOutputBuffer(idx, true)
                 }
@@ -255,6 +286,9 @@ class VideoRenderer {
     companion object {
         private const val TAG = "VideoRenderer"
         private const val BENCH_TAG = "BENCHMARK"
+        private const val INPUT_WAIT_NS = 1_000_000_000L
+        private const val MAX_RENDER_LEAD_NS = 50_000_000L
+        private const val MAX_INPUT_BYTES = 4 * 1024 * 1024 // 4K keyframes can exceed 1 MB
 
         fun supportsH265(): Boolean {
             val list = MediaCodecList(MediaCodecList.ALL_CODECS)

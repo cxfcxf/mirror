@@ -336,7 +336,7 @@ private fun DisplaySettings(viewModel: MainViewModel) {
         "auto"      to "Auto  (1080p)",
         "1280x720"  to "1280 × 720  (720p)",
         "1920x1080" to "1920 × 1080  (1080p)",
-        "3840x2160" to "3840 × 2160  (4K)",
+        "3840x2160" to "3840 × 2160  (4K, needs H.265)",
     )
     val fpsOptions = listOf(
         "24"  to "24 fps",
@@ -350,7 +350,7 @@ private fun DisplaySettings(viewModel: MainViewModel) {
         item {
             TvCycleRow(
                 title = "Resolution",
-                description = "Resolution advertised to clients — takes effect when iPad reconnects",
+                description = "Requested from the sender, which may pick lower — applies on next connection",
                 options = resolutionOptions,
                 currentValue = if (resolutionOptions.any { it.first == resolution }) resolution else "auto",
                 onValueChange = { viewModel.setResolution(it) },
@@ -359,7 +359,7 @@ private fun DisplaySettings(viewModel: MainViewModel) {
         item {
             TvCycleRow(
                 title = "Maximum FPS",
-                description = "Max FPS advertised to clients — takes effect when iPad reconnects",
+                description = "Requested from the sender, which may pick lower — applies on next connection",
                 options = fpsOptions,
                 currentValue = maxFps.toString().let { v -> if (fpsOptions.any { it.first == v }) v else "60" },
                 onValueChange = { viewModel.setMaxFps(it.toIntOrNull() ?: 60) },

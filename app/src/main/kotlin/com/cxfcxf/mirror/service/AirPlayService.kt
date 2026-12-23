@@ -189,7 +189,6 @@ class AirPlayService : Service(), RaopCallbackHandler {
         }
 
         // apply settings from preferences
-        val maxFps = prefs.getInt(Prefs.MAX_FPS, Prefs.DEF_MAX_FPS)
         val overscanned = prefs.getBoolean(Prefs.OVERSCANNED, Prefs.DEF_OVERSCANNED)
         val audioLatencyMs = prefs.getInt(Prefs.AUDIO_LATENCY_MS, Prefs.DEF_AUDIO_LATENCY_MS)
         val h265 = prefs.getBoolean(Prefs.H265_ENABLED, Prefs.DEF_H265_ENABLED)
@@ -209,24 +208,12 @@ class AirPlayService : Service(), RaopCallbackHandler {
         audioRenderer.realtimeDecoderPriority = realtimePriority
         NativeBridge.nativeSetH265Enabled(nativeHandle, h265)
         NativeBridge.nativeSetCodecs(nativeHandle, alac, aac)
-        NativeBridge.nativeSetPlist(nativeHandle, "maxFPS", maxFps)
         NativeBridge.nativeSetPlist(nativeHandle, "overscanned", if (overscanned) 1 else 0)
         if (audioLatencyMs >= 0) {
             NativeBridge.nativeSetPlist(nativeHandle, "audio_delay_micros", audioLatencyMs * 1000)
         }
 
-        // set display params — "auto" means 1080p (AirPlay mirroring caps at 1080p)
-        val res = prefs.getString(Prefs.RESOLUTION, Prefs.DEF_RESOLUTION)!!
-        val resParts = res.split("x")
-        val (w, h) = if (resParts.size == 2) {
-            (resParts[0].toIntOrNull() ?: 1920) to (resParts[1].toIntOrNull() ?: 1080)
-        } else {
-            1920 to 1080
-        }
-        videoRenderer.setResolution(w, h)
-        _videoResolution.value = "${w}x${h}"
-        _videoAspect.value = w.toFloat() / h
-        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, maxFps)
+        applyDisplaySettings()
 
         val requestedPort = prefs.getInt(Prefs.SERVER_PORT, Prefs.DEF_SERVER_PORT).coerceIn(1, 65535)
         val port = NativeBridge.nativeStart(nativeHandle, requestedPort)
@@ -251,6 +238,34 @@ class AirPlayService : Service(), RaopCallbackHandler {
         }
         promoteToForeground()
         log("Server started on port $port")
+    }
+
+    /**
+     * Pushes resolution/fps prefs to the native server. Clients read them at connection setup, so
+     * this is safe to call while running: a change applies the next time a client connects.
+     */
+    fun applyDisplaySettings() {
+        if (nativeHandle == 0L) return
+        val prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+        val maxFps = prefs.getInt(Prefs.MAX_FPS, Prefs.DEF_MAX_FPS)
+        // "auto" means 1080p. Asking for more than 1080 lines makes capable clients (recent
+        // iPads/iPhones, Apple silicon Macs) switch to H.265 4K, so that stays opt-in.
+        val resParts = prefs.getString(Prefs.RESOLUTION, Prefs.DEF_RESOLUTION)!!.split("x")
+        val (w, h) = if (resParts.size == 2) {
+            (resParts[0].toIntOrNull() ?: 1920) to (resParts[1].toIntOrNull() ?: 1080)
+        } else {
+            1920 to 1080
+        }
+        NativeBridge.nativeSetPlist(nativeHandle, "maxFPS", maxFps)
+        // refreshRate describes the display, not the stream cap: a low maxFPS must not claim a 30Hz TV
+        NativeBridge.nativeSetDisplaySize(nativeHandle, w, h, maxFps.coerceAtLeast(60))
+        // a live session keeps the size its client reported in onVideoSize
+        if (_connectionCount.value == 0) {
+            videoRenderer.setResolution(w, h)
+            _videoResolution.value = "${w}x${h}"
+            _videoAspect.value = w.toFloat() / h
+        }
+        log("Advertising ${w}x${h}, max $maxFps fps")
     }
 
     private fun _failStart() {
