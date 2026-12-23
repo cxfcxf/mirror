@@ -4,3 +4,6 @@
 
 # Keep NativeBridge native methods
 -keep class com.cxfcxf.mirror.bridge.NativeBridge { *; }
+
+# JmDNS logs through SLF4J; no logging backend is bundled
+-dontwarn org.slf4j.**

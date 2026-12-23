@@ -92,6 +92,7 @@ dependencies {
     implementation(libs.androidx.datastore.prefs)
     implementation(libs.androidx.media)
     implementation(libs.kotlinx.coroutines)
+    implementation(libs.jmdns)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

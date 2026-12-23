@@ -34,6 +34,8 @@ androidx-media = { group = "androidx.media", name = "media", version = "1.7.0" }
 
 kotlinx-coroutines = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 
+jmdns = { group = "org.jmdns", name = "jmdns", version = "3.6.5" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

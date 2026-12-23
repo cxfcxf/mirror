@@ -34,7 +34,7 @@ import com.cxfcxf.mirror.audio.DmapParser
 import com.cxfcxf.mirror.audio.TrackInfo
 import com.cxfcxf.mirror.bridge.NativeBridge
 import com.cxfcxf.mirror.bridge.RaopCallbackHandler
-import com.cxfcxf.mirror.discovery.NsdServiceManager
+import com.cxfcxf.mirror.discovery.MdnsAdvertiser
 import com.cxfcxf.mirror.renderer.AudioRenderer
 import com.cxfcxf.mirror.renderer.VideoRenderer
 import com.cxfcxf.mirror.viewmodel.DebugInfo
@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class AirPlayService : Service(), RaopCallbackHandler {
 
     private var nativeHandle = 0L
-    private var nsdManager: NsdServiceManager? = null
+    private var mdnsAdvertiser: MdnsAdvertiser? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var foregroundStarted = false
 
@@ -174,7 +174,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "airplay:server").apply { acquire() }
 
-        nsdManager = NsdServiceManager(this).apply { acquireMulticastLock() }
+        mdnsAdvertiser = MdnsAdvertiser(this).apply { acquireMulticastLock() }
 
         val hwAddr = getHwAddr()
         val keyFile = filesDir.resolve("airplay.pem").absolutePath
@@ -229,8 +229,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
         val raopName = NativeBridge.nativeGetRaopServiceName(nativeHandle) ?: "AirPlay"
         val resolvedName = NativeBridge.nativeGetServerName(nativeHandle) ?: effectiveName
 
-        nsdManager?.registerRaop(raopName, port, raopTxt)
-        nsdManager?.registerAirplay(resolvedName, port, airplayTxt)
+        mdnsAdvertiser?.start(port, raopName, raopTxt, resolvedName, airplayTxt)
 
         _serverState.value = ServerState.RUNNING
         if (ensureServiceStarted) {
@@ -273,8 +272,8 @@ class AirPlayService : Service(), RaopCallbackHandler {
             NativeBridge.nativeDestroy(nativeHandle)
             nativeHandle = 0L
         }
-        nsdManager?.release()
-        nsdManager = null
+        mdnsAdvertiser?.release()
+        mdnsAdvertiser = null
         wakeLock?.release()
         wakeLock = null
         _serverState.value = ServerState.ERROR
@@ -291,8 +290,8 @@ class AirPlayService : Service(), RaopCallbackHandler {
             nativeHandle = 0L
         }
         dacpController?.release()
-        nsdManager?.release()
-        nsdManager = null
+        mdnsAdvertiser?.release()
+        mdnsAdvertiser = null
         wakeLock?.release()
         wakeLock = null
         videoRenderer.release()
