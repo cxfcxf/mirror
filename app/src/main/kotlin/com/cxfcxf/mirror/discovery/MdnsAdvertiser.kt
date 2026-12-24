@@ -20,8 +20,7 @@ import javax.jmdns.JmDNS
 import javax.jmdns.ServiceInfo
 
 /**
- * Advertises the AirPlay services with our own mDNS responder, and repeats the announcement every
- * few seconds.
+ * Advertises the AirPlay services with our own mDNS responder, and keeps repeating the announcement.
  *
  * Normally senders multicast a query and we answer it. On some Wi-Fi setups multicast stops reaching
  * the TV while sending still works (seen on a Shield: the kernel counted no inbound multicast at
@@ -168,7 +167,8 @@ class MdnsAdvertiser(private val ctx: Context) {
         private const val HOST_NAME = "mirror-airplay"
         private const val MDNS_PORT = 5353
         private val MDNS_GROUP = InetAddress.getByAddress(byteArrayOf(224.toByte(), 0, 0, 251.toByte()))
-        private const val ANNOUNCE_INTERVAL_S = 5L
+        // short, because Wi-Fi multicast is lossy and a sender that misses a few gives up connecting
+        private const val ANNOUNCE_INTERVAL_S = 2L
         private const val RECORD_TTL_S = 120
 
         // JmDNS blocks on the network. Shared so that a restarted server only advertises once the

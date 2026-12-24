@@ -9,6 +9,7 @@ internal object MdnsAnnouncement {
     private const val TYPE_PTR = 12
     private const val TYPE_TXT = 16
     private const val TYPE_SRV = 33
+    private const val TYPE_NSEC = 47
     private const val CLASS_IN = 1
     private const val CLASS_IN_FLUSH = 0x8001 // unique record: replaces what the receiver cached
 
@@ -24,7 +25,7 @@ internal object MdnsAnnouncement {
             writeShort(0)
             writeShort(0x8400) // authoritative response
             writeShort(0)
-            writeShort(4)
+            writeShort(5)
             writeShort(0)
             writeShort(0)
             record(typeName, TYPE_PTR, CLASS_IN, ttl, instanceName)
@@ -36,6 +37,13 @@ internal object MdnsAnnouncement {
             })
             record(instanceName, TYPE_TXT, CLASS_IN_FLUSH, ttl, txt)
             record(hostName, TYPE_A, CLASS_IN_FLUSH, ttl, ipv4)
+            // "this host only has an A record", so senders don't wait for an IPv6 address
+            record(hostName, TYPE_NSEC, CLASS_IN_FLUSH, ttl, bytes {
+                write(hostName)
+                writeByte(0) // window 0
+                writeByte(1) // bitmap length
+                writeByte(0x80 shr TYPE_A)
+            })
         }
     }
 
