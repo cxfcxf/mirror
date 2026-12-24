@@ -9,6 +9,7 @@ interface RaopCallbackHandler {
     fun onConnectionInit()
     fun onConnectionDestroy()
     fun onConnectionReset(reason: Int)
+    fun onConnectionFeedback()
     fun onDisplayPin(pin: String)
     fun onMetadata(data: ByteArray)
     fun onCoverArt(data: ByteArray)

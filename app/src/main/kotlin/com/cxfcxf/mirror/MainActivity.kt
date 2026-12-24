@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -95,6 +96,15 @@ class MainActivity : ComponentActivity() {
                     viewModel.updateFromService()
                     delay(200)
                 }
+            }
+        }
+
+        // Android doesn't count incoming video as activity, so without this the
+        // sleep timer turns the screen off in the middle of mirroring.
+        lifecycleScope.launch {
+            viewModel.mirroringLive.collect { live ->
+                if (live) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
 

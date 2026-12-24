@@ -157,6 +157,9 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     private val _audioOnly = MutableStateFlow(false)
     val audioOnly: StateFlow<Boolean> = _audioOnly.asStateFlow()
 
+    private val _mirroringLive = MutableStateFlow(false)
+    val mirroringLive: StateFlow<Boolean> = _mirroringLive.asStateFlow()
+
     private val _trackInfo = MutableStateFlow(TrackInfo())
     val trackInfo: StateFlow<TrackInfo> = _trackInfo.asStateFlow()
 
@@ -331,6 +334,7 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
             _videoAspect.value = it.videoAspect.value
             _videoResolution.value = it.videoResolution.value
             _audioOnly.value = it.audioOnly.value
+            _mirroringLive.value = it.isMirroringLive()
             _trackInfo.value = it.trackInfo.value
             _positionMs.value = it.currentPositionMs()
             _durationMs.value = it.durationMs.value

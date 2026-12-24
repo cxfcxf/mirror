@@ -67,6 +67,9 @@ class AirPlayService : Service(), RaopCallbackHandler {
     private val _audioOnly = MutableStateFlow(false)
     val audioOnly = _audioOnly.asStateFlow()
 
+    // last time the client proved it is still there (heartbeat or video)
+    @Volatile private var lastClientSignalMs = 0L
+
     private val _trackInfo = MutableStateFlow(TrackInfo())
     val trackInfo = _trackInfo.asStateFlow()
 
@@ -333,7 +336,16 @@ class AirPlayService : Service(), RaopCallbackHandler {
 
     // RaopCallbackHandler (called from native threads)
 
+    /**
+     * True while a client is mirroring and still reachable. A client that drops off the
+     * network never closes its connection, so the connection count alone isn't enough.
+     */
+    fun isMirroringLive(): Boolean =
+        _connectionCount.value > 0 && !_audioOnly.value &&
+            SystemClock.elapsedRealtime() - lastClientSignalMs < CLIENT_LOST_MS
+
     override fun onVideoData(data: ByteArray, ntpTimeNs: Long, isH265: Boolean) {
+        lastClientSignalMs = SystemClock.elapsedRealtime()
         videoRenderer.feedFrame(data, ntpTimeNs, isH265)
     }
 
@@ -365,6 +377,7 @@ class AirPlayService : Service(), RaopCallbackHandler {
     }
 
     override fun onConnectionInit() {
+        lastClientSignalMs = SystemClock.elapsedRealtime()
         val firstConnection = _connectionCount.value == 0
         _connectionCount.value++
         log("Client connected (${_connectionCount.value})")
@@ -394,6 +407,10 @@ class AirPlayService : Service(), RaopCallbackHandler {
 
     override fun onConnectionReset(reason: Int) {
         log("Connection reset: $reason")
+    }
+
+    override fun onConnectionFeedback() {
+        lastClientSignalMs = SystemClock.elapsedRealtime()
     }
 
     override fun onDisplayPin(pin: String) {
@@ -649,6 +666,10 @@ class AirPlayService : Service(), RaopCallbackHandler {
         private const val TAG = "AirPlayService"
         private const val CHANNEL_ID = "airplay_service"
         private const val NOTIFICATION_ID = 1
+
+        // heartbeats come about every 2s; this rides out short Wi-Fi drops
+        private const val CLIENT_LOST_MS = 30_000L
+
         const val ACTION_PLAY_PAUSE = "com.cxfcxf.mirror.PLAY_PAUSE"
         const val ACTION_NEXT = "com.cxfcxf.mirror.NEXT"
         const val ACTION_PREV = "com.cxfcxf.mirror.PREV"
